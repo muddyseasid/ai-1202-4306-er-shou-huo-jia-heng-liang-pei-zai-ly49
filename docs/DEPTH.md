@@ -13,6 +13,7 @@
 | M5 | 业务裁决 | 把候选裁决为可接受或排除，记录业务依据和必要的数值。 | `src/beamfit/upright_fit/service.py`、`src/beamfit/upright_fit/fit_rules.py` | `tests/test_policy.py` |
 | M6 | 线上事件 | 把停用、授权、观测和预约事件绑定在对象修订与生效时刻上。 | `src/beamfit/hold_ledger/service.py`、`src/beamfit/hold_ledger/fold.py` | `tests/test_events.py` |
 | M7 | 响应记录 | 记载查询序号与裁决，产生可对账的结果及操作证据。 | `src/beamfit/beam_offer/service.py`、`src/beamfit/beam_offer/present.py` | `tests/test_receipt.py` |
+| M8 | 批内派位 | 多张申领单共用当前版候选，按到达顺序做增广匹配，同梁/同梁对不跨货位复用，剔除批前预占件。 | `src/beamfit/beam_dispatch/service.py`、`src/beamfit/beam_dispatch/allocator.py` | `tests/test_dispatch.py` |
 
 ## 运行约束与回归验证
 
@@ -28,5 +29,8 @@
 | TRAP-50 | 两条召回路径分数级差过大 | 采用秩融合，缩放后排序一致 | `src/beamfit/load_postings/postings.py` | `tests/test_recall.py::TestRecall::test_rank_fusion_is_invariant_under_channel_scaling` |
 | TRAP-53 | 同批次其余请求有不同长度 | 按请求独立构造和裁决候选 | `src/beamfit/beam_offer/service.py` | `tests/test_receipt.py::TestReceipt::test_mixed_batch_matches_single_request` |
 | TRAP-54 | 词典更新时旧检索条目被复用 | 联动更新各阶段版本与输入指纹 | `src/beamfit/rack_editions/service.py` | `tests/test_receipt.py::TestReceipt::test_revision_invalidates_every_stage_and_returns_from_new_process` |
+| TRAP-60 | 先到轻载单占走高载梁，后到重载单无梁；或一味留梁使无替代的先到单落空 | 按到达顺序做增广匹配，有替代梁的单腾挪，无替代的先到单保留唯一梁 | `src/beamfit/beam_dispatch/allocator.py` | `tests/test_dispatch.py::TestAllocator::test_light_order_with_alternative_yields_the_heavy_beam` |
+| TRAP-61 | 同一根梁或同一对梁被派给两个货位 | 梁键与梁对双重占用表，任一被占即需增广腾挪 | `src/beamfit/beam_dispatch/allocator.py` | `tests/test_dispatch.py::TestBatchDispatch::test_same_beam_or_pair_is_never_dispatched_to_two_bays` |
+| TRAP-62 | 批前预占或禁售梁混入批内候选 | 预占件改判 `BEAM_RESERVED_ELSEWHERE`，禁售件在召回阶段不可见 | `src/beamfit/beam_dispatch/service.py` | `tests/test_dispatch.py::TestBatchDispatch::test_pre_batch_reserved_beam_is_excluded_from_the_whole_batch` |
 
 变动的完整示例在 `sample_data/beam-batches.json`。依次执行登记、发布、正常查询、线上事件、退化查询、增量发布及回滚，由 `demo` 在独立台账重放。

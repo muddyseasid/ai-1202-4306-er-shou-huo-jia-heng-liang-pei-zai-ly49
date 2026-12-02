@@ -20,8 +20,9 @@ def guard(connection, owner, request, message):
     return old,key
 
 
-def issue(connection, original, owner, stamp, frame, terms, retrieval, policy):
-    receipt = render(frame,terms,retrieval,policy)
+def issue(connection, original, owner, stamp, frame, terms, retrieval, policy,
+          allowed=None, withheld=None, allocation=None):
+    receipt = render(frame, terms, retrieval, policy, allowed, withheld, allocation)
     response = receipt.summary()
     payload = stable(response)
     if original and payload == stable(original['result']):

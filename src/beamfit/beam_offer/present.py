@@ -10,17 +10,20 @@ def project_rows(source, cap):
                    until=material['closes'],sources=list(context.routes),matched=list(context.overlap))
 
 
-def compile_result(frame, query, retrieved, decided):
-    count = Counter(entry.eligible for entry in (*decided.allowed,*decided.withheld))
+def compile_result(frame, query, retrieved, decided, allowed=None, withheld=None):
+    allowed = decided.allowed if allowed is None else allowed
+    withheld = decided.withheld if withheld is None else withheld
+    count = Counter((*(True for _ in allowed), *(False for _ in withheld)))
     if sum(count.values()) != len(retrieved.hits):
         raise RuntimeError('unaccounted result in ranking projection')
-    rendered = list(project_rows(decided.allowed,frame.size))
+    rendered = list(project_rows(allowed, frame.size))
     contribution = Counter(term for record in rendered for term in record['matched'])
-    attribution = Counter(discard.reason for discard in decided.withheld)
-    rates = {term: int(contribution[term]>0) for term in query.positive}
-    output = dict(rendered=len(rendered),indexed=retrieved.pool_size,considered=len(retrieved.hits),
-                  eligible=count[True],withheld=count[False],query_coverage=sum(rates.values())/max(1,len(rates)))
-    return rendered,attribution,output
+    attribution = Counter(discard.reason for discard in withheld)
+    rates = {term: int(contribution[term] > 0) for term in query.positive}
+    output = dict(rendered=len(rendered), indexed=retrieved.pool_size,
+                  considered=len(retrieved.hits), eligible=count[True],
+                  withheld=count[False], query_coverage=sum(rates.values()) / max(1, len(rates)))
+    return rendered, attribution, output
 
 
 from collections import Counter
@@ -30,21 +33,23 @@ from .contracts import Receipt
 from ..primitives import Problem
 
 
-def render(frame, terms, retrieval, policy):
+def render(frame, terms, retrieval, policy, allowed=None, withheld=None, allocation=None):
     if terms.edition != policy.edition or retrieval.edition != terms.edition:
         raise Problem('RECEIPT_VERSION_MISMATCH', status=409)
-    entries, reasons, metrics = compile_result(frame, terms, retrieval, policy)
+    allowed = policy.allowed if allowed is None else allowed
+    withheld = policy.withheld if withheld is None else withheld
+    entries, reasons, metrics = compile_result(frame, terms, retrieval, policy, allowed, withheld)
     receipt = {'status':'matched' if entries else 'insufficient_evidence', 'operation':'select-beam',
                'rows':entries, 'metrics':metrics, 'filters':dict(sorted(reasons.items())),
                'query':{'effective':terms.changed,'follows_context':terms.carried,
                         'changes':[asdict(span) for span in terms.rewrites]},
                'business_checks':policy.review,'retrieval_paths':retrieval.route_counts, 'versions':{'terms':terms.edition,'index':retrieval.edition,
                    'policy':policy.edition,'receipt':policy.edition},
-               'business_result':operational_view(entries,reasons,terms), 'rated_beams': rated_beams(entries,metrics)}
+               'business_result':operational_view(entries,reasons,terms,allocation), 'rated_beams': rated_beams(entries,metrics)}
     return Receipt(policy.edition, terms.stamp, policy.signal_head, frame.request, receipt)
 
 
-def operational_view(rows, suppressed, query):
+def operational_view(rows, suppressed, query, allocation=None):
     routes = set()
     times = []
     for proposal in rows:
@@ -52,8 +57,11 @@ def operational_view(rows, suppressed, query):
         routes.update(proposal['sources'])
         if proposal.get('until') is not None:
             times.append(proposal['until'])
-    return {'promise_count':len(rows),'supply_routes':sorted(routes),'last_catalog_expiry':max(times,default=None),
+    view = {'promise_count':len(rows),'supply_routes':sorted(routes),'last_catalog_expiry':max(times,default=None),
             'filtered_candidates':sum(suppressed.values())}
+    if allocation is not None:
+        view['allocation'] = allocation
+    return view
 
 
 def rated_beams(rows, stat):
